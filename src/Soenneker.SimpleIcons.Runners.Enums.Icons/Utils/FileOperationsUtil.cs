@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -100,21 +99,16 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
         List<string> iconFiles = await _directoryUtil.GetFilesByExtension(iconsDirectory, ".svg", cancellationToken: cancellationToken);
         var memberNames = new HashSet<string>(StringComparer.Ordinal);
 
-        string[] enumMembers = iconFiles.Select(Path.GetFileNameWithoutExtension)
-                                        .Where(name => !string.IsNullOrWhiteSpace(name))
-                                        .Select(name => name!)
-                                        .OrderBy(name => name, StringComparer.Ordinal)
-                                        .Select(ToEnumMemberName)
-                                        .Select(memberName =>
-                                        {
-                                            if (!memberNames.Add(memberName))
-                                                throw new InvalidOperationException($"Duplicate enum member generated: {memberName}");
+        var enumMembers = new List<string>(iconFiles.Count);
+        foreach (string file in iconFiles)
+        {
+            string name = Path.GetFileNameWithoutExtension(file);
+            if (!string.IsNullOrWhiteSpace(name))
+                enumMembers.Add(name);
+        }
 
-                                            return memberName;
-                                        })
-                                        .ToArray();
-
-        using var builder = new PooledStringBuilder();
+        enumMembers.Sort(StringComparer.Ordinal);
+        using var builder = new PooledStringBuilder(checked(256 + enumMembers.Count * 110));
         builder.Append("namespace Soenneker.SimpleIcons.Enums.Icons;\n");
         builder.Append('\n');
         builder.Append("/// <summary>\n");
@@ -125,46 +119,42 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
         builder.Append('\n');
         builder.Append("{\n");
 
-        for (var i = 0; i < enumMembers.Length; i++)
+        for (var i = 0; i < enumMembers.Count; i++)
         {
             builder.Append("    /// <summary>\n");
             builder.Append("    /// Represents the ");
-            builder.Append(ToCommentValue(enumMembers[i]));
+            string memberName = ToEnumMemberName(enumMembers[i]);
+            if (!memberNames.Add(memberName))
+                throw new InvalidOperationException($"Duplicate enum member generated: {memberName}");
+
+            for (var j = 0; j < memberName.Length; j++)
+            {
+                char character = memberName[j];
+
+                if (j > 0 && char.IsUpper(character))
+                {
+                    char previous = memberName[j - 1];
+                    char? next = j + 1 < memberName.Length ? memberName[j + 1] : null;
+
+                    if (char.IsLower(previous) || char.IsDigit(previous) || next.HasValue && char.IsLower(next.Value))
+                        builder.Append(' ');
+                }
+
+                builder.Append(char.ToLowerInvariant(character));
+            }
+
             builder.Append(" value.\n");
             builder.Append("    /// </summary>\n");
             builder.Append("    ");
-            builder.Append(enumMembers[i]);
+            builder.Append(memberName);
 
-            if (i < enumMembers.Length - 1)
+            if (i < enumMembers.Count - 1)
                 builder.Append(',');
 
             builder.Append('\n');
         }
 
         builder.Append("}\n");
-
-        return builder.ToString();
-    }
-
-    private static string ToCommentValue(string memberName)
-    {
-        using var builder = new PooledStringBuilder(memberName.Length * 2);
-
-        for (var i = 0; i < memberName.Length; i++)
-        {
-            char character = memberName[i];
-
-            if (i > 0 && char.IsUpper(character))
-            {
-                char previous = memberName[i - 1];
-                char? next = i + 1 < memberName.Length ? memberName[i + 1] : null;
-
-                if (char.IsLower(previous) || char.IsDigit(previous) || next.HasValue && char.IsLower(next.Value))
-                    builder.Append(' ');
-            }
-
-            builder.Append(char.ToLowerInvariant(character));
-        }
 
         return builder.ToString();
     }
