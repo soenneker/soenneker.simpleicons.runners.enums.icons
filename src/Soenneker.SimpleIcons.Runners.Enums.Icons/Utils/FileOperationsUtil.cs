@@ -99,16 +99,17 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
         List<string> iconFiles = await _directoryUtil.GetFilesByExtension(iconsDirectory, ".svg", cancellationToken: cancellationToken);
         var memberNames = new HashSet<string>(iconFiles.Count, StringComparer.Ordinal);
 
-        var enumMembers = new List<string>(iconFiles.Count);
-        foreach (string file in iconFiles)
+        int memberCount = 0;
+        for (int i = 0; i < iconFiles.Count; i++)
         {
+            string file = iconFiles[i];
             string name = Path.GetFileNameWithoutExtension(file);
             if (!string.IsNullOrWhiteSpace(name))
-                enumMembers.Add(name);
+                iconFiles[memberCount++] = name;
         }
 
-        enumMembers.Sort(StringComparer.Ordinal);
-        using var builder = new PooledStringBuilder(checked(256 + enumMembers.Count * 110));
+        iconFiles.Sort(0, memberCount, StringComparer.Ordinal);
+        using var builder = new PooledStringBuilder(checked(256 + memberCount * 110));
         builder.Append("namespace Soenneker.SimpleIcons.Enums.Icons;\n");
         builder.Append('\n');
         builder.Append("/// <summary>\n");
@@ -119,10 +120,10 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
         builder.Append('\n');
         builder.Append("{\n");
 
-        for (var i = 0; i < enumMembers.Count; i++)
+        for (var i = 0; i < memberCount; i++)
         {
             builder.Append("    /// <summary>\n    /// Represents the ");
-            string memberName = ToEnumMemberName(enumMembers[i]);
+            string memberName = ToEnumMemberName(iconFiles[i]);
             if (!memberNames.Add(memberName))
                 throw new InvalidOperationException($"Duplicate enum member generated: {memberName}");
 
@@ -145,7 +146,7 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
             builder.Append(" value.\n    /// </summary>\n    ");
             builder.Append(memberName);
 
-            if (i < enumMembers.Count - 1)
+            if (i < memberCount - 1)
                 builder.Append(',');
 
             builder.Append('\n');
@@ -165,6 +166,13 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
 
         foreach (char character in iconName)
         {
+            if (char.IsAsciiLetterLower(character))
+            {
+                buffer[length++] = capitalize ? char.ToUpperInvariant(character) : character;
+                capitalize = false;
+                continue;
+            }
+
             if (!char.IsLetterOrDigit(character))
             {
                 capitalize = true;
