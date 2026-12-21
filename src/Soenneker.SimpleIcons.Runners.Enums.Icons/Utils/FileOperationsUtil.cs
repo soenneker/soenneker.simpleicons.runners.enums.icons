@@ -97,7 +97,7 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
         string iconsDirectory = Path.Combine(upstreamDirectory, "icons");
 
         List<string> iconFiles = await _directoryUtil.GetFilesByExtension(iconsDirectory, ".svg", cancellationToken: cancellationToken);
-        var memberNames = new HashSet<string>(StringComparer.Ordinal);
+        var memberNames = new HashSet<string>(iconFiles.Count, StringComparer.Ordinal);
 
         var enumMembers = new List<string>(iconFiles.Count);
         foreach (string file in iconFiles)
@@ -121,8 +121,7 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
 
         for (var i = 0; i < enumMembers.Count; i++)
         {
-            builder.Append("    /// <summary>\n");
-            builder.Append("    /// Represents the ");
+            builder.Append("    /// <summary>\n    /// Represents the ");
             string memberName = ToEnumMemberName(enumMembers[i]);
             if (!memberNames.Add(memberName))
                 throw new InvalidOperationException($"Duplicate enum member generated: {memberName}");
@@ -143,9 +142,7 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
                 builder.Append(char.ToLowerInvariant(character));
             }
 
-            builder.Append(" value.\n");
-            builder.Append("    /// </summary>\n");
-            builder.Append("    ");
+            builder.Append(" value.\n    /// </summary>\n    ");
             builder.Append(memberName);
 
             if (i < enumMembers.Count - 1)
@@ -161,37 +158,46 @@ public sealed class FileOperationsUtil : IFileOperationsUtil
 
     private static string ToEnumMemberName(string iconName)
     {
-        using var builder = new PooledStringBuilder(iconName.Length + LeadingDigitPrefix.Length);
-        var capitalizeNextLetter = true;
+        int capacity = checked(iconName.Length + LeadingDigitPrefix.Length + CSharpKeywordSuffix.Length);
+        Span<char> buffer = capacity <= 256 ? stackalloc char[capacity] : new char[capacity];
+        int length = 0;
+        bool capitalize = true;
 
         foreach (char character in iconName)
         {
             if (!char.IsLetterOrDigit(character))
             {
-                capitalizeNextLetter = true;
+                capitalize = true;
                 continue;
             }
-
-            if (builder.Length == 0 && char.IsDigit(character))
-                builder.Append(LeadingDigitPrefix);
 
             if (char.IsDigit(character))
             {
-                builder.Append(character);
-                capitalizeNextLetter = true;
+                if (length == 0)
+                {
+                    LeadingDigitPrefix.AsSpan().CopyTo(buffer);
+                    length = LeadingDigitPrefix.Length;
+                }
+
+                buffer[length++] = character;
+                capitalize = true;
                 continue;
             }
 
-            builder.Append(capitalizeNextLetter ? char.ToUpperInvariant(character) : char.ToLowerInvariant(character));
-            capitalizeNextLetter = false;
+            buffer[length++] = capitalize ? char.ToUpperInvariant(character) : char.ToLowerInvariant(character);
+            capitalize = false;
         }
 
-        string memberName = builder.Length == 0 ? LeadingDigitPrefix : builder.ToString();
+        if (length == 0)
+            return LeadingDigitPrefix;
 
         if (CSharpKeywords.Contains(iconName))
-            memberName += CSharpKeywordSuffix;
+        {
+            CSharpKeywordSuffix.AsSpan().CopyTo(buffer[length..]);
+            length += CSharpKeywordSuffix.Length;
+        }
 
-        return memberName;
+        return new string(buffer[..length]);
     }
 
     private async ValueTask CommitAndPush(string targetDirectory, string upstreamCommit, CancellationToken cancellationToken)
